@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="no">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="icon" href="data:," />
+    <title>Labyrintens dyp</title>
+  </head>
+  <body>
+    <main>
+      <header>
+        <h1>Labyrintens dyp</h1>
+        <div class="buttons">
+          <button type="button" id="tree-button">Ferdighetstre</button>
+          <button type="button" id="new">Nytt eventyr</button>
+          <button type="button" id="restart">Start på nytt</button>
+          <button type="button" id="solution" aria-pressed="false">Vis løsning</button>
+        </div>
+      </header>
+      <p class="stats">
+        <span class="health">Liv <progress id="health" aria-label="Liv"></progress> <output id="health-text"></output> <output id="poison"></output> <output id="shield"></output></span>
+        <span>Etasje <output id="floor"></output></span>
+        <span>Nivå <output id="level"></output></span>
+        <span>XP <output id="xp"></output></span>
+        <span>Klasse <output id="class"></output></span>
+        <span>Angrep <output id="attack"></output></span>
+        <span>Gull <output id="gold"></output></span>
+        <span>Steg <output id="steps"></output></span>
+        <span>Tid <output id="time"></output></span>
+      </p>
+      <div class="board-area">
+        <canvas id="board" tabindex="0" role="img" aria-label="Fangehullet"></canvas>
+        <p id="message" role="status"></p>
+      </div>
+      <div id="skills" role="toolbar" aria-label="Ferdigheter"></div>
+      <div class="panel">
+        <ol id="log" role="log" aria-label="Hendelser"></ol>
+        <canvas id="minimap" role="img" aria-label="Kart over det du har utforsket"></canvas>
+        <section class="music" aria-label="Musikk">
+          <span id="music-title"></span>
+          <div class="buttons">
+            <button type="button" id="music-play"></button>
+            <button type="button" id="music-next">Neste</button>
+            <button type="button" id="music-mute"></button>
+          </div>
+          <label>Volum <input id="music-volume" type="range" min="0" max="100" /></label>
+          <button type="button" id="credits-button">Credits</button>
+        </section>
+      </div>
+      <p class="help">Piltaster, WASD eller sveip for å gå. Gå mot et monster for å angripe. Bruk ferdigheter med 1–5, og velg så retning. T åpner ferdighetstreet, og M demper musikken. Sprekker i gulvet kan skjule feller. Finn trappen ned, og bruk gullet i butikken mellom etasjene.</p>
+    </main>
+    <dialog id="class-dialog" aria-labelledby="class-title">
+      <h2 id="class-title">Velg klasse</h2>
+      <div id="classes"></div>
+    </dialog>
+    <dialog id="tree-dialog" aria-labelledby="tree-title">
+      <h2 id="tree-title"></h2>
+      <p id="tree-points" role="status"></p>
+      <div id="tree"></div>
+      <button type="button" id="tree-close" class="close">Lukk</button>
+    </dialog>
+    <dialog id="shop-dialog" aria-labelledby="shop-title">
+      <h2 id="shop-title"></h2>
+      <p id="shop-gold" role="status"></p>
+      <div id="wares"></div>
+      <button type="button" id="shop-leave" class="close"></button>
+    </dialog>
+    <dialog id="credits-dialog" aria-labelledby="credits-title">
+      <h2 id="credits-title">Credits</h2>
+      <p lang="en">
+        Music by Kevin MacLeod (incompetech.com)<br />
+        Licensed under Creative Commons: By Attribution 4.0 License<br />
+        <a href="http://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">http://creativecommons.org/licenses/by/4.0/</a>
+      </p>
+      <button type="button" id="credits-close" class="close">Lukk</button>
+    </dialog>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
