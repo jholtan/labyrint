@@ -4,9 +4,9 @@ import { ALL_DIRECTIONS, cellsIn, COLUMNS, Dungeon, DIRECTIONS, ROOM_LIMITS, ROW
 const dungeons = Array.from({ length: 200 }, () => new Dungeon());
 
 describe("Dungeon", () => {
-  it("is 48 x 32 cells, all reachable from the top left corner", () => {
+  it("is 48 x 32 cells, and every cell is either reachable from the top left corner or filled in", () => {
     expect([COLUMNS, ROWS]).toEqual([48, 32]);
-    for (const dungeon of dungeons.slice(0, 20)) {
+    for (const dungeon of dungeons.slice(0, 40)) {
       expect(dungeon.start).toEqual({ x: 0, y: 0 });
       const reached = new Set([dungeon.index(dungeon.start)]);
       const queue = [dungeon.start];
@@ -21,8 +21,21 @@ describe("Dungeon", () => {
           queue.push(next);
         }
       }
-      expect(reached.size).toBe(COLUMNS * ROWS);
+      const cells = cellsIn({ x: 0, y: 0, width: COLUMNS, height: ROWS });
+      for (const cell of cells) expect(dungeon.isReachable(cell)).toBe(reached.has(dungeon.index(cell)));
+      for (const cell of [dungeon.goal, ...dungeon.rooms.flatMap(cellsIn)]) expect(dungeon.isReachable(cell)).toBe(true);
     }
+  });
+
+  it("removes some dead ends, but not all", () => {
+    const cells = cellsIn({ x: 0, y: 0, width: COLUMNS, height: ROWS });
+    for (const dungeon of dungeons) {
+      expect(cells.filter((cell) => dungeon.isReachable(cell)).length).toBeLessThan(COLUMNS * ROWS);
+    }
+    const deadEnds = dungeons.flatMap((dungeon) =>
+      cells.filter((cell) => ALL_DIRECTIONS.filter((direction) => dungeon.isOpen(cell, direction)).length === 1),
+    );
+    expect(deadEnds.length).toBeGreaterThan(dungeons.length * 5);
   });
 
   it("has 2 to 6 separate rooms of different sizes", () => {

@@ -8,6 +8,8 @@ export const ROOM_LIMITS = {
 } as const;
 
 const MIN_DOORS = 2;
+/** Chance that a side branch leading to a dead end is filled in. */
+const DEAD_END_REMOVAL = 0.75;
 
 export interface Cell {
   x: number;
@@ -58,6 +60,7 @@ export class Dungeon {
     this.carve(random);
     this.addDoors(random);
     this.goal = this.pickGoal(random);
+    this.removeDeadEnds(random);
   }
 
   /** Returns the neighbouring cell, or undefined if a wall is in the way. */
@@ -67,6 +70,11 @@ export class Dungeon {
 
   isOpen(cell: Cell, direction: Direction): boolean {
     return this.openingsAt(cell).has(direction);
+  }
+
+  /** Cells that were filled in have no openings and cannot be reached. */
+  isReachable(cell: Cell): boolean {
+    return this.openingsAt(cell).size > 0;
   }
 
   roomAt(cell: Cell): Room | undefined {
@@ -177,16 +185,49 @@ export class Dungeon {
   // Extra doors create loops, so rooms are not dead ends and monsters can be avoided.
   private addDoors(random: Random): void {
     for (const room of this.rooms) {
-      const sides = cellsIn(room).flatMap((cell) =>
-        ALL_DIRECTIONS.filter((direction) => {
-          const next = step(cell, direction);
-          return this.contains(next) && this.roomAt(next) !== room;
-        }).map((direction) => ({ cell, direction })),
-      );
+      const sides = this.sidesOf(room);
       const closed = sides.filter(({ cell, direction }) => !this.isOpen(cell, direction));
       shuffle(random, closed);
       const missing = MIN_DOORS - (sides.length - closed.length);
       for (const { cell, direction } of closed.slice(0, Math.max(0, missing))) this.open(cell, direction);
+    }
+  }
+
+  private sidesOf(room: Room): { cell: Cell; direction: Direction }[] {
+    return cellsIn(room).flatMap((cell) =>
+      ALL_DIRECTIONS.filter((direction) => {
+        const next = step(cell, direction);
+        return this.contains(next) && this.roomAt(next) !== room;
+      }).map((direction) => ({ cell, direction })),
+    );
+  }
+
+  // Fills in branches from the dead end back to the nearest junction. The start, the goal and all
+  // rooms are kept, and so are branches that a room needs to have enough doors.
+  private removeDeadEnds(random: Random): void {
+    const isPassage = (cell: Cell, openings: number) =>
+      this.openingsAt(cell).size === openings &&
+      !this.roomAt(cell) &&
+      !sameCell(cell, this.start) &&
+      !sameCell(cell, this.goal);
+
+    const board = { x: 0, y: 0, width: COLUMNS, height: ROWS };
+    for (const end of cellsIn(board).filter((cell) => isPassage(cell, 1))) {
+      const branch = [end];
+      let [direction] = this.openingsAt(end);
+      let next = step(end, direction!);
+      while (isPassage(next, 2)) {
+        branch.push(next);
+        const back = DIRECTIONS[direction!].opposite;
+        direction = [...this.openingsAt(next)].find((option) => option !== back);
+        next = step(next, direction!);
+      }
+
+      const room = this.roomAt(next);
+      const doors = room && this.sidesOf(room).filter((side) => this.isOpen(side.cell, side.direction)).length;
+      if (doors !== undefined && doors <= MIN_DOORS) continue;
+      if (random() >= DEAD_END_REMOVAL) continue;
+      for (const cell of branch) this.close(cell);
     }
   }
 
@@ -199,6 +240,13 @@ export class Dungeon {
   private open(cell: Cell, direction: Direction): void {
     this.openingsAt(cell).add(direction);
     this.openingsAt(step(cell, direction)).add(DIRECTIONS[direction].opposite);
+  }
+
+  private close(cell: Cell): void {
+    for (const direction of this.openingsAt(cell)) {
+      this.openingsAt(step(cell, direction)).delete(DIRECTIONS[direction].opposite);
+    }
+    this.openingsAt(cell).clear();
   }
 
   private contains({ x, y }: Cell): boolean {

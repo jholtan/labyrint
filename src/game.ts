@@ -580,7 +580,9 @@ export function populate(dungeon: Dungeon, random: Random = Math.random, floor =
   };
 
   const board = { x: 0, y: 0, width: dungeon.columns, height: dungeon.rows };
-  const corridors = cellsIn(board).filter((cell) => cell.x + cell.y >= SAFE_DISTANCE && !dungeon.roomAt(cell));
+  const corridors = cellsIn(board).filter(
+    (cell) => cell.x + cell.y >= SAFE_DISTANCE && dungeon.isReachable(cell) && !dungeon.roomAt(cell),
+  );
 
   for (const room of dungeon.rooms) {
     const cells = cellsIn(room);

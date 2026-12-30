@@ -227,6 +227,7 @@ describe("Game", () => {
       const other = new Dungeon();
       const { monsters, items, traps } = populate(other);
       const cells = [other.start, other.goal, ...[...monsters, ...items, ...traps].map(({ cell }) => cell)];
+      expect(cells.every((cell) => other.isReachable(cell))).toBe(true);
       expect(new Set(cells.map((cell) => other.index(cell))).size).toBe(cells.length);
     }
   });
