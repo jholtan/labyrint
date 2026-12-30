@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ALL_DIRECTIONS, cellsIn, COLUMNS, Dungeon, DIRECTIONS, ROOM_LIMITS, ROWS } from "./dungeon";
+import { ALL_DIRECTIONS, cellsIn, COLUMNS, Dungeon, DIRECTIONS, ROOM_LIMITS, ROWS, SIGHT_RADIUS, type Cell } from "./dungeon";
 
 const dungeons = Array.from({ length: 200 }, () => new Dungeon());
 
@@ -38,7 +38,7 @@ describe("Dungeon", () => {
     expect(deadEnds.length).toBeGreaterThan(dungeons.length * 5);
   });
 
-  it("has 2 to 6 separate rooms of different sizes", () => {
+  it("has 3 to 6 separate rooms of different sizes", () => {
     const counts = new Set<number>();
     for (const { rooms } of dungeons) {
       counts.add(rooms.length);
@@ -48,6 +48,7 @@ describe("Dungeon", () => {
       expect(cells).not.toContainEqual({ x: 0, y: 0 });
     }
     const { min, max } = ROOM_LIMITS.count;
+    expect([min, max]).toEqual([3, 6]);
     expect([...counts].sort()).toEqual(Array.from({ length: max - min + 1 }, (_, i) => min + i));
   });
 
@@ -68,21 +69,59 @@ describe("Dungeon", () => {
     }
   });
 
+  it("has several loops between the corridors", () => {
+    const cells = cellsIn({ x: 0, y: 0, width: COLUMNS, height: ROWS });
+    for (const dungeon of dungeons) {
+      // Rooms count as one node each. A maze without loops has one passage less than it has nodes.
+      const node = (cell: Cell) => dungeon.roomAt(cell) ?? dungeon.index(cell);
+      const reachable = cells.filter((cell) => dungeon.isReachable(cell));
+      const passages = reachable.flatMap((cell) =>
+        (["right", "down"] as const).filter((direction) => {
+          const next = dungeon.move(cell, direction);
+          return next && node(next) !== node(cell);
+        }),
+      ).length;
+      expect(passages - (new Set(reachable.map(node)).size - 1)).toBeGreaterThanOrEqual(8);
+    }
+  });
+
   it("places the goal along the bottom or right edge", () => {
     for (const { goal } of dungeons) expect(goal.x === COLUMNS - 1 || goal.y === ROWS - 1).toBe(true);
     expect(new Set(dungeons.map(({ goal }) => `${goal.x},${goal.y}`)).size).toBeGreaterThan(20);
   });
 
-  it("sees in straight lines until a wall blocks the view", () => {
+  it("sees everything in a room within the radius, and nothing beyond it", () => {
     for (const dungeon of dungeons) {
-      const room = dungeon.rooms[0]!;
-      const visible = dungeon.visibleFrom(room);
-      expect(visible).toContainEqual({ x: room.x + room.width - 1, y: room.y });
-      expect(visible).toContainEqual({ x: room.x, y: room.y + room.height - 1 });
-      expect(visible).not.toContainEqual({ x: room.x + 1, y: room.y + 1 });
-      for (const cell of visible) {
-        if (cell.y !== room.y || cell.x <= room.x) continue;
-        expect(dungeon.isOpen(cell, "left")).toBe(true);
+      for (const room of dungeon.rooms) {
+        const visible = new Set(dungeon.visibleFrom(room).map((cell) => dungeon.index(cell)));
+        for (const cell of cellsIn(room)) {
+          const inRange = Math.hypot(cell.x - room.x, cell.y - room.y) <= SIGHT_RADIUS;
+          expect(visible.has(dungeon.index(cell))).toBe(inRange);
+        }
+      }
+    }
+  });
+
+  it("does not see through walls, and sees equally well both ways", () => {
+    for (const dungeon of dungeons.slice(0, 5)) {
+      const cells = cellsIn({ x: 0, y: 0, width: COLUMNS, height: ROWS }).filter((cell) => dungeon.isReachable(cell));
+      const views = new Map(cells.map((cell) => [dungeon.index(cell), dungeon.visibleFrom(cell)]));
+      const seen = new Map([...views].map(([index, view]) => [index, new Set(view.map((cell) => dungeon.index(cell)))]));
+      for (const cell of cells) {
+        const view = views.get(dungeon.index(cell))!;
+        const distances = dungeon.distancesFrom(cell, 2 * SIGHT_RADIUS);
+        for (const other of view) {
+          expect(seen.get(dungeon.index(other))!.has(dungeon.index(cell))).toBe(true);
+          // A clear line is also a direct walk.
+          const direct = Math.abs(other.x - cell.x) + Math.abs(other.y - cell.y);
+          expect(distances.get(dungeon.index(other))).toBe(direct);
+        }
+        for (const direction of ALL_DIRECTIONS) {
+          const { dx, dy } = DIRECTIONS[direction];
+          const beside = { x: cell.x + dx, y: cell.y + dy };
+          const isSeen = view.some(({ x, y }) => x === beside.x && y === beside.y);
+          expect(isSeen).toBe(dungeon.isOpen(cell, direction));
+        }
       }
     }
   });

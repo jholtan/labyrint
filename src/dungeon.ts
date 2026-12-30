@@ -2,14 +2,21 @@ export const COLUMNS = 48;
 export const ROWS = 32;
 
 export const ROOM_LIMITS = {
-  count: { min: 2, max: 6 },
+  count: { min: 3, max: 6 },
   width: { min: 3, max: 9 },
   height: { min: 3, max: 7 },
 } as const;
 
+/** How far the hero can see, in cells. */
+export const SIGHT_RADIUS = 5;
+
 const MIN_DOORS = 2;
 /** Chance that a side branch leading to a dead end is filled in. */
 const DEAD_END_REMOVAL = 0.75;
+/** Walls opened between corridors, so there is more than one way through. */
+const OPENINGS = 8;
+/** An opening must save at least this many steps between its two sides, or it would not be a real choice. */
+const MIN_DETOUR = 20;
 
 export interface Cell {
   x: number;
@@ -61,6 +68,7 @@ export class Dungeon {
     this.addDoors(random);
     this.goal = this.pickGoal(random);
     this.removeDeadEnds(random);
+    this.addOpenings(random);
   }
 
   /** Returns the neighbouring cell, or undefined if a wall is in the way. */
@@ -87,17 +95,69 @@ export class Dungeon {
     return y * COLUMNS + x;
   }
 
-  /** The cell itself and every cell in a straight line from it, until a wall blocks the view. */
+  /** Every cell within SIGHT_RADIUS that is not hidden behind a wall, starting with the cell itself. */
   visibleFrom(from: Cell): Cell[] {
-    const visible = [from];
-    for (const direction of ALL_DIRECTIONS) {
-      let next = this.move(from, direction);
-      while (next) {
-        visible.push(next);
-        next = this.move(next, direction);
+    const size = 2 * SIGHT_RADIUS + 1;
+    const nearby = cellsIn({ x: from.x - SIGHT_RADIUS, y: from.y - SIGHT_RADIUS, width: size, height: size });
+    const visible = nearby.filter(
+      (cell) =>
+        !sameCell(cell, from) &&
+        this.contains(cell) &&
+        (cell.x - from.x) ** 2 + (cell.y - from.y) ** 2 <= SIGHT_RADIUS ** 2 &&
+        this.hasLineOfSight(from, cell),
+    );
+    return [from, ...visible];
+  }
+
+  // Follows the line between the two cell centres and checks every wall it crosses. A line that
+  // goes exactly through a corner gets past if it is open around either side of the corner.
+  private hasLineOfSight(from: Cell, to: Cell): boolean {
+    const width = Math.abs(to.x - from.x);
+    const height = Math.abs(to.y - from.y);
+    const horizontal = to.x > from.x ? "right" : "left";
+    const vertical = to.y > from.y ? "down" : "up";
+    const isOpenVia = (cell: Cell, first: Direction, second: Direction) => {
+      const corner = this.move(cell, first);
+      return corner !== undefined && this.isOpen(corner, second);
+    };
+
+    let cell = from;
+    let x = 0;
+    let y = 0;
+    while (x < width || y < height) {
+      // Negative when the line reaches the next vertical wall first, and zero at a corner.
+      const order = (1 + 2 * x) * height - (1 + 2 * y) * width;
+      if (order === 0) {
+        if (!isOpenVia(cell, horizontal, vertical) && !isOpenVia(cell, vertical, horizontal)) return false;
+        cell = step(step(cell, horizontal), vertical);
+        x++;
+        y++;
+      } else {
+        const direction = order < 0 ? horizontal : vertical;
+        if (!this.isOpen(cell, direction)) return false;
+        cell = step(cell, direction);
+        if (order < 0) x++;
+        else y++;
       }
     }
-    return visible;
+    return true;
+  }
+
+  /** Walking distance to every cell at most `limit` steps away, by index. */
+  distancesFrom(from: Cell, limit: number): Map<number, number> {
+    const distances = new Map([[this.index(from), 0]]);
+    const queue = [from];
+    for (const cell of queue) {
+      const distance = distances.get(this.index(cell))! + 1;
+      if (distance > limit) break;
+      for (const direction of this.openingsAt(cell)) {
+        const next = step(cell, direction);
+        if (distances.has(this.index(next))) continue;
+        distances.set(this.index(next), distance);
+        queue.push(next);
+      }
+    }
+    return distances;
   }
 
   /** Shortest path between two cells, including both ends. */
@@ -228,6 +288,24 @@ export class Dungeon {
       if (doors !== undefined && doors <= MIN_DOORS) continue;
       if (random() >= DEAD_END_REMOVAL) continue;
       for (const cell of branch) this.close(cell);
+    }
+  }
+
+  private addOpenings(random: Random): void {
+    const isCorridor = (cell: Cell) => this.contains(cell) && this.isReachable(cell) && !this.roomAt(cell);
+    const walls = cellsIn({ x: 0, y: 0, width: COLUMNS, height: ROWS })
+      .filter(isCorridor)
+      .flatMap((cell) => (["right", "down"] as const).map((direction) => ({ cell, direction })))
+      .filter(({ cell, direction }) => !this.isOpen(cell, direction) && isCorridor(step(cell, direction)));
+    shuffle(random, walls);
+
+    let remaining = OPENINGS;
+    for (const { cell, direction } of walls) {
+      if (remaining === 0) break;
+      const detour = this.findPath(cell, step(cell, direction)).length - 1;
+      if (detour < MIN_DETOUR) continue;
+      this.open(cell, direction);
+      remaining--;
     }
   }
 

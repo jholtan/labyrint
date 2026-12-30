@@ -415,6 +415,30 @@ describe("experience and skill trees", () => {
     expect(other.health).toBeLessThan(MAX_HEALTH);
   });
 
+  it("sees, attracts and hits monsters diagonally across a room", () => {
+    const place = (heroClass: HeroClass) => {
+      const cell = { x: room.x + 2, y: room.y + 2 };
+      const spawns: Spawns = { monsters: [{ kind: "skeleton", cell }], items: [], traps: [] };
+      const game = new Game(dungeon, heroClass, spawns, lowest);
+      game.hero = at(0);
+      game.visible = new Set(dungeon.visibleFrom(game.hero).map((visible) => dungeon.index(visible)));
+      return game;
+    };
+    const priest = place("priest");
+    expect(priest.selectSkill(learnSkill(priest, "holyLight"))).toBe(true);
+    expect(priest.monsters[0]!.health).toBeLessThan(MONSTERS.skeleton.health);
+
+    const { cell } = priest.monsters[0]!;
+    expect(cell.x - room.x + cell.y - room.y).toBe(3);
+    for (let i = 0; i < 2; i++) {
+      priest.skills[0]!.cooldown = 0;
+      priest.health = 10;
+      priest.selectSkill(0);
+    }
+    const next = priest.monsters[0]!.cell;
+    expect(next.x - room.x + next.y - room.y).toBe(1);
+  });
+
   it("uses area skills at once, and only when there is something to hit", () => {
     const game = arena("thief", lowest, [2], "skeleton");
     expect(game.selectSkill(learnSkill(game, "smokeBomb"))).toBe(true);

@@ -5,6 +5,7 @@ import {
   pick,
   randomInt,
   sameCell,
+  SIGHT_RADIUS,
   type Cell,
   type Direction,
   type Random,
@@ -377,11 +378,11 @@ export class Game {
     return true;
   }
 
-  /** Cells an aimed skill passes through. */
+  /** Cells an aimed skill passes through. It reaches no further than the hero can see. */
   private aimedCells(target: AttackTarget, direction: Direction): Cell[] {
     const cells: Cell[] = [];
     let next = this.dungeon.move(this.hero, direction);
-    while (next) {
+    while (next && this.isVisible(next)) {
       cells.push(next);
       if (target === "adjacent" || (target === "sight" && this.monsterAt(next))) break;
       next = this.dungeon.move(next, direction);
@@ -390,9 +391,8 @@ export class Game {
   }
 
   private areaCells(target: "around" | "view"): Cell[] {
-    return ALL_DIRECTIONS.flatMap((direction) =>
-      this.aimedCells(target === "around" ? "adjacent" : "line", direction),
-    );
+    if (target === "view") return this.dungeon.visibleFrom(this.hero).slice(1);
+    return ALL_DIRECTIONS.flatMap((direction) => this.aimedCells("adjacent", direction));
   }
 
   private useAttack(skill: Skill, cells: Cell[]): boolean {
@@ -536,8 +536,10 @@ export class Game {
     this.log.push(`Du ble drept av ${cause}.`);
   }
 
-  // Sight lines are straight both ways, so a monster in view can always walk directly at the hero.
+  // Monsters in view take the shortest way to the hero, around each other if they can.
   private moveMonsters(): void {
+    const distances = this.dungeon.distancesFrom(this.hero, 2 * SIGHT_RADIUS);
+    const distanceTo = (cell: Cell) => distances.get(this.dungeon.index(cell)) ?? Infinity;
     for (const monster of this.monsters) {
       if (this.status !== "playing") return;
       if (monster.stunned > 0) {
@@ -545,10 +547,12 @@ export class Game {
         continue;
       }
       if (!this.isVisible(monster.cell)) continue;
-      const direction = directionTowards(monster.cell, this.hero);
-      const next = this.dungeon.move(monster.cell, direction)!;
-      if (!sameCell(next, this.hero)) {
-        if (!this.monsterAt(next)) monster.cell = next;
+      const distance = distanceTo(monster.cell);
+      if (distance > 1) {
+        const closer = ALL_DIRECTIONS.map((direction) => this.dungeon.move(monster.cell, direction)).find(
+          (cell) => cell && distanceTo(cell) < distance && !this.monsterAt(cell),
+        );
+        if (closer) monster.cell = closer;
         continue;
       }
 
@@ -619,12 +623,6 @@ export function populate(dungeon: Dungeon, random: Random = Math.random, floor =
   const potions = CORRIDOR_SPAWNS.potion - FEWER_POTIONS_PER_FLOOR * (floor - 1);
   for (let i = 0; i < potions; i++) items.push({ kind: "potion", cell: claim(corridors) });
   return { monsters, items, traps };
-}
-
-function directionTowards(from: Cell, to: Cell): Direction {
-  const [up, right, down, left] = ALL_DIRECTIONS as [Direction, Direction, Direction, Direction];
-  if (from.x === to.x) return to.y < from.y ? up : down;
-  return to.x < from.x ? left : right;
 }
 
 function capitalize(text: string): string {
