@@ -53,6 +53,14 @@ export function sameCell(a: Cell, b: Cell): boolean {
   return a.x === b.x && a.y === b.y;
 }
 
+/** A dungeon as plain data. */
+export interface DungeonState {
+  goal: Cell;
+  rooms: Room[];
+  /** One hexadecimal digit per cell, with a bit for each open direction in ALL_DIRECTIONS. */
+  openings: string;
+}
+
 export class Dungeon {
   readonly columns = COLUMNS;
   readonly rows = ROWS;
@@ -61,7 +69,20 @@ export class Dungeon {
   readonly rooms: Room[];
   private readonly openings: Set<Direction>[];
 
-  constructor(random: Random = Math.random) {
+  /** Builds a random dungeon, or restores one from its state. */
+  constructor(source: Random | DungeonState = Math.random) {
+    if (typeof source === "object") {
+      this.goal = source.goal;
+      this.rooms = source.rooms;
+      this.openings = [...source.openings].map((digit) => {
+        const bits = parseInt(digit, 16);
+        return new Set(ALL_DIRECTIONS.filter((_, i) => bits & (1 << i)));
+      });
+      if (this.openings.length !== COLUMNS * ROWS) throw new Error("The dungeon has the wrong size");
+      return;
+    }
+
+    const random = source;
     this.openings = Array.from({ length: COLUMNS * ROWS }, () => new Set<Direction>());
     this.rooms = this.placeRooms(random);
     this.carve(random);
@@ -69,6 +90,13 @@ export class Dungeon {
     this.goal = this.pickGoal(random);
     this.removeDeadEnds(random);
     this.addOpenings(random);
+  }
+
+  getState(): DungeonState {
+    const openings = this.openings.map((open) =>
+      ALL_DIRECTIONS.reduce((bits, direction, i) => (open.has(direction) ? bits | (1 << i) : bits), 0).toString(16),
+    );
+    return { goal: this.goal, rooms: this.rooms, openings: openings.join("") };
   }
 
   /** Returns the neighbouring cell, or undefined if a wall is in the way. */

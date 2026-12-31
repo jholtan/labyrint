@@ -8,6 +8,7 @@ import {
   SIGHT_RADIUS,
   type Cell,
   type Direction,
+  type DungeonState,
   type Random,
 } from "./dungeon";
 import {
@@ -133,6 +134,39 @@ export interface Floor {
 /** In the shop, the hero is between two floors. */
 export type Status = "playing" | "shop" | "won" | "dead";
 
+/** Everything that is stored as it is. The rest of GameState needs converting. */
+const PLAIN_STATE = [
+  "floor",
+  "hero",
+  "health",
+  "attackBonus",
+  "poison",
+  "shield",
+  "level",
+  "xp",
+  "skillPoints",
+  "bought",
+  "gold",
+  "steps",
+  "status",
+  "monsters",
+  "items",
+  "traps",
+  "skills",
+] as const;
+
+/** A game in progress as plain data that survives JSON. */
+export interface GameState extends Pick<Game, (typeof PLAIN_STATE)[number]> {
+  heroClass: HeroClass;
+  floors: { dungeon: DungeonState; spawns: Spawns }[];
+  /** Names of the learned nodes in the skill tree. */
+  learned: string[];
+  seen: Cell[];
+  log: string[];
+}
+
+const SAVED_LOG_LINES = 20;
+
 export class Game {
   /** Every floor visited so far, and any that are already known because the game was restarted. */
   readonly floors: Floor[];
@@ -178,6 +212,43 @@ export class Game {
     this.dungeon = dungeon;
     this.skills = [{ kind: CLASSES[heroClass].skill, cooldown: 0 }];
     this.enterFloor(spawns);
+  }
+
+  static fromState(state: GameState): Game {
+    const floors = state.floors.map(({ dungeon, spawns }) => ({ dungeon: new Dungeon(dungeon), spawns }));
+    const [first, ...rest] = floors as [Floor, ...Floor[]];
+    const game = new Game(first.dungeon, state.heroClass, first.spawns);
+    game.floors.push(...rest);
+    Object.assign(game, Object.fromEntries(PLAIN_STATE.map((key) => [key, state[key]])));
+    game.dungeon = floors[state.floor - 1]!.dungeon;
+    for (const { nodes } of CLASSES[state.heroClass].tree) {
+      for (const node of nodes) if (state.learned.includes(node.name)) game.learned.add(node);
+    }
+    game.log.splice(0, Infinity, ...state.log);
+    game.seen.clear();
+    for (const cell of state.seen) game.seen.set(game.dungeon.index(cell), cell);
+    game.look();
+    return game;
+  }
+
+  /** Shares data with the game, so it must be turned into JSON before the game goes on. */
+  getState(): GameState {
+    const plain = Object.fromEntries(PLAIN_STATE.map((key) => [key, this[key]])) as Pick<
+      Game,
+      (typeof PLAIN_STATE)[number]
+    >;
+    return {
+      ...plain,
+      heroClass: this.heroClass,
+      floors: this.floors.map(({ dungeon, spawns }) => ({ dungeon: dungeon.getState(), spawns })),
+      learned: [...this.learned].map(({ name }) => name),
+      seen: [...this.seen.values()],
+      log: this.log.slice(-SAVED_LOG_LINES),
+    };
+  }
+
+  get isOver(): boolean {
+    return this.status === "won" || this.status === "dead";
   }
 
   /** A new game with the same class and the same floors. */

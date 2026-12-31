@@ -3,6 +3,7 @@ import { CLASSES, SKILLS, SKILL_SLOTS, type HeroClass } from "./classes";
 import { Dungeon, type Cell, type Direction } from "./dungeon";
 import { FLOORS, Game, WARES, type WareKind } from "./game";
 import { MusicPlayer } from "./music";
+import { loadGame, saveGame } from "./save";
 import { render, renderIcon, renderMinimap } from "./renderer";
 
 const SWIPE_DISTANCE = 24;
@@ -49,6 +50,8 @@ const shopDialog = element<HTMLDialogElement>("shop-dialog");
 const shopGold = element("shop-gold");
 const wares = element("wares");
 const shopLeave = element("shop-leave");
+const confirmDialog = element<HTMLDialogElement>("confirm-dialog");
+const saveStatus = element("save-status");
 const musicTitle = element("music-title");
 const musicPlay = element("music-play");
 const musicMute = element("music-mute");
@@ -57,16 +60,20 @@ const creditsDialog = element<HTMLDialogElement>("credits-dialog");
 
 let game: Game;
 let startedAt: number | undefined;
+/** Playing time in milliseconds from before the saved game was loaded. */
+let earlierTime = 0;
 let shopOpenedAt = 0;
 let showSolution: boolean;
 let effectTimer: number | undefined;
 let classChosen = false;
+let confirmed: (() => void) | undefined;
 
-function start(next: Game): void {
+function start(next: Game, elapsed = 0): void {
   game = next;
   startedAt = undefined;
+  earlierTime = elapsed;
   showSolution = false;
-  timeOutput.textContent = "0:00";
+  updateTime();
   update();
   canvas.focus({ preventScroll: true });
 }
@@ -79,11 +86,32 @@ function selectSkill(slot: number): void {
   afterInput(game.selectSkill(slot));
 }
 
+function playingTime(): number {
+  if (startedAt === undefined) return earlierTime;
+  return (shopDialog.open ? shopOpenedAt : performance.now()) - startedAt;
+}
+
+function save(): void {
+  saveStatus.textContent = saveGame(game, playingTime())
+    ? "Spillet lagres automatisk."
+    : "Nettleseren lar ikke spillet lagres.";
+}
+
+function confirmAction(title: string, text: string, action: () => void): void {
+  element("confirm-title").textContent = title;
+  element("confirm-text").textContent = text;
+  confirmed = action;
+  confirmDialog.showModal();
+}
+
 function afterInput(turnSpent: boolean): void {
   if (turnSpent) {
-    startedAt ??= performance.now();
-    if (game.status !== "playing") updateTime(startedAt);
+    startedAt ??= performance.now() - earlierTime;
+    if (game.status !== "playing") updateTime();
+    save();
   }
+  // Browsers only allow music after some input, which has not happened yet when a saved game is loaded.
+  music.start();
   update();
   clearTimeout(effectTimer);
   if (game.effect) {
@@ -123,6 +151,7 @@ function updateShop(): void {
       );
       button.addEventListener("click", () => {
         game.buy(kind);
+        save();
         update();
         updateShop();
         const again = wares.children[Object.keys(WARES).indexOf(kind)] as HTMLButtonElement;
@@ -137,6 +166,7 @@ function updateShop(): void {
 function leaveShop(): void {
   if (startedAt !== undefined) startedAt += performance.now() - shopOpenedAt;
   game.descend();
+  save();
   update();
   canvas.focus({ preventScroll: true });
 }
@@ -144,6 +174,7 @@ function leaveShop(): void {
 function chooseClass(heroClass: HeroClass): void {
   classDialog.close();
   start(new Game(new Dungeon(), heroClass));
+  save();
   music.start();
 }
 
@@ -214,6 +245,7 @@ function updateTree(): void {
         button.append(create("strong", "", learned ? `✓ ${node.name}` : node.name), create("small", "", node.description));
         button.addEventListener("click", () => {
           game.learn(node);
+          save();
           update();
           updateTree();
           (tree.querySelector<HTMLElement>("button:enabled") ?? element("tree-close")).focus();
@@ -245,8 +277,8 @@ function draw(): void {
   renderMinimap(minimap, game);
 }
 
-function updateTime(since: number): void {
-  const seconds = Math.floor((performance.now() - since) / 1000);
+function updateTime(): void {
+  const seconds = Math.floor(playingTime() / 1000);
   timeOutput.textContent = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 }
 
@@ -327,8 +359,29 @@ treeButton.addEventListener("click", openTree);
 element("tree-close").addEventListener("click", () => treeDialog.close());
 treeDialog.addEventListener("close", () => canvas.focus({ preventScroll: true }));
 
-element("new").addEventListener("click", () => classDialog.showModal());
-element("restart").addEventListener("click", () => start(game.restart()));
+confirmDialog.addEventListener("close", () => canvas.focus({ preventScroll: true }));
+element("confirm-no").addEventListener("click", () => confirmDialog.close());
+element("confirm-yes").addEventListener("click", () => {
+  confirmDialog.close();
+  confirmed?.();
+});
+
+const lossWarning = () => (game.isOver ? "" : " Du mister fremgangen i spillet du holder på med.");
+element("new").addEventListener("click", () =>
+  confirmAction("Nytt eventyr?", `Du velger klasse på nytt og får nye labyrinter.${lossWarning()}`, () =>
+    classDialog.showModal(),
+  ),
+);
+element("restart").addEventListener("click", () =>
+  confirmAction(
+    "Start på nytt?",
+    `Du begynner på nytt i etasje 1 med samme klasse og de samme labyrintene.${lossWarning()}`,
+    () => {
+      start(game.restart());
+      save();
+    },
+  ),
+);
 solutionButton.addEventListener("click", () => {
   showSolution = !showSolution;
   update();
@@ -342,7 +395,7 @@ window.addEventListener("keydown", (event) => {
     if (heroClass) chooseClass(heroClass);
     return;
   }
-  if (creditsDialog.open || shopDialog.open) return;
+  if (creditsDialog.open || shopDialog.open || confirmDialog.open) return;
   if (event.code === "KeyT" && !event.repeat) {
     if (treeDialog.open) treeDialog.close();
     else openTree();
@@ -389,9 +442,17 @@ for (const type of ["pointerup", "pointercancel"] as const) {
 
 window.addEventListener("resize", draw);
 setInterval(() => {
-  if (startedAt !== undefined && game.status === "playing") updateTime(startedAt);
+  if (startedAt !== undefined && game.status === "playing") updateTime();
 }, 200);
 
-// Shown behind the class dialog until the player has chosen.
-start(new Game(new Dungeon(), "warrior"));
-classDialog.showModal();
+const saved = loadGame();
+if (saved) {
+  classChosen = true;
+  start(saved.game, saved.elapsed);
+  save();
+  if (saved.game.status === "shop") openShop();
+} else {
+  // Shown behind the class dialog until the player has chosen.
+  start(new Game(new Dungeon(), "warrior"));
+  classDialog.showModal();
+}

@@ -47,7 +47,7 @@
           <button type="button" id="credits-button">Credits</button>
         </section>
       </div>
-      <p class="help">Piltaster, WASD eller sveip for å gå. Gå mot et monster for å angripe. Bruk ferdigheter med 1–5, og velg så retning. T åpner ferdighetstreet, og M demper musikken. Sprekker i gulvet kan skjule feller. Finn trappen ned, og bruk gullet i butikken mellom etasjene.</p>
+      <p class="help">Piltaster, WASD eller sveip for å gå. Gå mot et monster for å angripe. Bruk ferdigheter med 1–5, og velg så retning. T åpner ferdighetstreet, og M demper musikken. Sprekker i gulvet kan skjule feller. Finn trappen ned, og bruk gullet i butikken mellom etasjene. <span id="save-status"></span></p>
     </main>
     <dialog id="class-dialog" aria-labelledby="class-title">
       <h2 id="class-title">Velg klasse</h2>
@@ -64,6 +64,14 @@
       <p id="shop-gold" role="status"></p>
       <div id="wares"></div>
       <button type="button" id="shop-leave" class="close"></button>
+    </dialog>
+    <dialog id="confirm-dialog" aria-labelledby="confirm-title" aria-describedby="confirm-text">
+      <h2 id="confirm-title"></h2>
+      <p id="confirm-text"></p>
+      <div class="buttons">
+        <button type="button" id="confirm-no">Avbryt</button>
+        <button type="button" id="confirm-yes">Ja</button>
+      </div>
     </dialog>
     <dialog id="credits-dialog" aria-labelledby="credits-title">
       <h2 id="credits-title">Credits</h2>

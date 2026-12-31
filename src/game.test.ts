@@ -468,6 +468,61 @@ describe("experience and skill trees", () => {
   });
 });
 
+describe("saved state", () => {
+  const reload = (game: Game) => Game.fromState(JSON.parse(JSON.stringify(game.getState())));
+
+  it("restores a game in progress exactly", () => {
+    const game = new Game(new Dungeon(), "mage");
+    game.status = "shop";
+    game.gold = 200;
+    game.buy("amulet");
+    game.descend();
+    game.skillPoints = 3;
+    game.learn(CLASSES.mage.tree[1]!.nodes[0]!);
+    game.learn(CLASSES.mage.tree[2]!.nodes[0]!);
+    game.health = 1000;
+    for (let i = 0; i < 300; i++) game.act(ALL_DIRECTIONS[Math.floor(Math.random() * 4)]!);
+    game.health = 17;
+
+    const loaded = reload(game);
+    expect(loaded.getState()).toEqual(game.getState());
+    expect(loaded.visible).toEqual(game.visible);
+    expect(loaded.maxHealth).toBe(game.maxHealth);
+    expect(loaded.dungeon).toBe(loaded.floors[1]!.dungeon);
+    expect(loaded.learned).toEqual(game.learned);
+    expect(loaded.skillPoints).toBe(game.skillPoints);
+  });
+
+  it("goes on in the same way as the original", () => {
+    const original = new Game(dungeon, "thief", empty);
+    for (const cell of path.slice(1, 40)) original.act(towards(original.hero, cell));
+    const loaded = reload(original);
+    for (const game of [original, loaded]) {
+      for (const cell of path.slice(40)) game.act(towards(game.hero, cell));
+      expect(game.status).toBe("shop");
+    }
+    expect(loaded.steps).toBe(original.steps);
+    expect(reload(loaded).status).toBe("shop");
+    expect(loaded.restart().getState().floors).toEqual(original.restart().getState().floors);
+  });
+
+  it("does not share changes with the loaded game", () => {
+    const game = new Game(dungeon, "thief");
+    const loaded = reload(game);
+    loaded.monsters[0]!.health = 1;
+    loaded.bought.sword = 5;
+    expect(game.monsters[0]!.health).toBeGreaterThan(1);
+    expect(game.bought.sword).toBe(0);
+  });
+
+  it("has unique node names in every tree, since they identify what is learned", () => {
+    for (const { tree } of Object.values(CLASSES)) {
+      const names = tree.flatMap(({ nodes }) => nodes.map(({ name }) => name));
+      expect(new Set(names).size).toBe(names.length);
+    }
+  });
+});
+
 describe("sprites", () => {
   it.each(Object.entries(SPRITES))("%s is square and only uses palette colors", (_, lines) => {
     expect(lines).toHaveLength(SPRITE_SIZE);

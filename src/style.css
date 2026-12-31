@@ -427,6 +427,24 @@ h2 {
   white-space: nowrap;
 }
 
+#confirm-dialog {
+  max-width: min(32rem, calc(100% - 1.5rem));
+  line-height: 1.6;
+  text-align: center;
+}
+
+#confirm-dialog p {
+  margin: 0 0 1.25rem;
+}
+
+#confirm-dialog .buttons {
+  justify-content: center;
+}
+
+#confirm-dialog button {
+  min-width: 6rem;
+}
+
 #credits-dialog {
   width: fit-content;
   max-width: calc(100% - 1.5rem);
